@@ -17,3 +17,7 @@ node_modules/
 # The skills/ folders are the source of truth; `npx skills add` and git clone both use them.
 # Remove this line if you'd rather commit the .skill for direct download from the repo.
 *.skill
+
+# Local tools and configuration
+.claude/
+.local-docs/

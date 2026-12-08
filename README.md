@@ -81,12 +81,8 @@ Select the agent you want to use when prompted.
 Run from the repository root. The full test suite requires `uv`, Node.js 22.6+, and `make`.
 
 ```bash
-python3 scripts/package_skills.py build
-python3 scripts/package_skills.py --check
 uv run --with pymupdf python -m unittest discover -s tests -v
 ```
-
-Generated `.skill` bundles are ignored by Git; edit the folders under `skills/`.
 
 </details>
 

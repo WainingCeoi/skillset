@@ -1,4 +1,4 @@
-"""Validate Slinx import bytes and save a JSONL/media archive without an HTML view."""
+"""Validate a legacy manifest archive and save the ZIP with its source records."""
 from datetime import datetime
 from uuid import uuid4
 from pathlib import Path
@@ -83,7 +83,7 @@ def source_records(stage, package):
     by_id, last_order, roots, files, mapped_media = {}, {}, set(), {}, set()
     required = {"message_id", "id_kind", "source_message_id", "chat_id", "parent_message_id", "order",
                 "sender_id", "sender_name", "from_me", "sent_at", "original_time", "time_precision",
-                "timezone", "message_type", "text", "reply_to", "media", "forward_status", "provenance", "slinx_ref"}
+                "timezone", "message_type", "text", "reply_to", "media", "forward_status", "provenance", "archive_ref"}
     for row in messages:
         if not isinstance(row, dict) or row.get("record_type") != "message" or not required <= row.keys():
             raise ValueError("Source message is missing required fields.")
@@ -105,10 +105,10 @@ def source_records(stage, package):
                     or row["time_precision"] != "second" or not row["timezone"]
                     or datetime.fromisoformat(stamp.replace("Z", "+00:00")).utcoffset() is None):
                 raise ValueError("sent_at requires observed seconds, timezone and an explicit offset.")
-        link = row["slinx_ref"]
+        link = row["archive_ref"]
         if (not isinstance(link, dict) or set(link) != {"batch_id", "message_id"}
                 or link["batch_id"] != package.manifest.batch_id or link["message_id"] not in imported):
-            raise ValueError("Source record does not map to this Slinx batch.")
+            raise ValueError("Source record does not map to this archive batch.")
         if parent is None:
             if link["message_id"] in roots:
                 raise ValueError("Two top-level records cannot map to one imported message.")
@@ -130,16 +130,16 @@ def source_records(stage, package):
                 if size != variant.get("size_bytes") or digest != variant.get("sha256"):
                     raise ValueError("Source media bytes do not match their size/hash.")
                 files[variant["path"]] = (source, digest, size)
-            slinx_path = attachment.get("slinx_path")
-            if slinx_path is not None:
-                item = inventory.get(slinx_path)
-                if item is None or slinx_path not in {ref.path for ref in imported[link["message_id"]].media}:
-                    raise ValueError("Attachment maps to the wrong Slinx message.")
+            archive_path = attachment.get("archive_path")
+            if archive_path is not None:
+                item = inventory.get(archive_path)
+                if item is None or archive_path not in {ref.path for ref in imported[link["message_id"]].media}:
+                    raise ValueError("Attachment maps to the wrong archived message.")
                 if item.completeness == "complete" and not any(
-                    v.get("path") == slinx_path and v.get("sha256") == item.sha256 for v in variants
+                    v.get("path") == archive_path and v.get("sha256") == item.sha256 for v in variants
                 ):
                     raise ValueError("A complete imported attachment needs its matching local variant.")
-                mapped_media.add(slinx_path)
+                mapped_media.add(archive_path)
         if not isinstance(row["provenance"], dict):
             raise ValueError("Source provenance must be an object.")
         for name in row["provenance"].get("evidence_paths", []):
@@ -157,8 +157,8 @@ def source_records(stage, package):
             ancestor = by_id[parent]
             if ancestor["message_type"] != "forward":
                 raise ValueError("An internal message must belong to a forwarded card.")
-        if row["slinx_ref"] != ancestor["slinx_ref"]:
-            raise ValueError("Internal message maps to a different outer Slinx message.")
+        if row["archive_ref"] != ancestor["archive_ref"]:
+            raise ValueError("Internal message maps to a different outer message.")
         reply = row["reply_to"]
         if reply is not None and (not isinstance(reply, dict) or (
                 reply.get("status") == "matched" and (reply.get("message_id") not in by_id
@@ -191,12 +191,12 @@ def main(repo, stage, dest=None):
         raise ValueError("Export report must be an object.")
     report["packaging"] = {
         "source_schema": header["schema_version"], "export_id": header["export_id"],
-        "slinx_conversation_id": package.manifest.conversation_id, "batch_id": package.manifest.batch_id,
+        "conversation_id": package.manifest.conversation_id, "batch_id": package.manifest.batch_id,
         "top_level_messages": len(package.messages), "source_messages": len(messages),
         "inner_messages": sum(row["parent_message_id"] is not None for row in messages),
         "source_jsonl_sha256": hashlib.sha256(original).hexdigest(),
         "zip_bytes": len(package.raw), "zip_sha256": package.sha256,
-        "source_mapping": "passed", "local_slinx_parser": "passed", "live_import": "not_performed",
+        "source_mapping": "passed", "local_parser": "passed",
         "capture_completeness": "See capture report and per-message provenance; not verified by packager.",
         "files": {name: {"sha256": digest, "size_bytes": size}
                   for name, (_path, digest, size) in files.items()},
@@ -212,7 +212,7 @@ def main(repo, stage, dest=None):
         ready = Path(temp) / "result"
         ready.mkdir()
         (ready / "media").mkdir()
-        (ready / "slinx-import.zip").write_bytes(data.getvalue())
+        (ready / "archive.zip").write_bytes(data.getvalue())
         (ready / "messages.jsonl").write_bytes(original)
         for name, (source, digest, _size) in files.items():
             path = ready / name

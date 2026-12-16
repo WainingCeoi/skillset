@@ -51,19 +51,19 @@ npx skills add WainingCeoi/skillset --skill standardize-makefile -g
 
 [Skill details](skills/standardize-makefile/SKILL.md)
 
-### Export WeCom chats for Slinx Talk
+### Export WeCom chats
 
-Export a date range from a WeCom group on macOS. The skill delivers one ZIP at
-`~/Downloads/data/WeCom_<group-id>-<date-range>.zip`, including available attachments.
-Upload the ZIP as generated to the Slinx library of the person signed in to WeCom during capture.
-Capture requires a signed-in WeCom client and an agent with computer-use tools. ZIP validation
-uses a local Slinx Talk checkout with its backend Python environment installed.
+Export a date range from a WeCom group on macOS or rebuild a ZIP from an existing evidence folder.
+The ZIP contains messages, replies, forwarded threads, and available attachments.
+It defaults to `~/Downloads/data/WeCom_<group-id>-<date-range>.zip`.
+Capture requires a signed-in WeCom client and an agent with computer-use tools.
+Packaging and validation run locally with Python 3.9 or newer.
 
 ```bash
 npx skills add WainingCeoi/skillset --skill wecom-export -g
 ```
 
-**Try:** “Export last month's messages and available attachments from this WeCom group as one Slinx ZIP.”
+**Try:** “Export last month's messages and available attachments from this WeCom group as one ZIP.”
 
 [Skill details](skills/wecom-export/SKILL.md) · [Packaging and validation](skills/wecom-export/references/complete-archive.md#packaging-and-validation) · [Forwarded messages and source references](skills/wecom-export/references/forwarded-evidence.md)
 

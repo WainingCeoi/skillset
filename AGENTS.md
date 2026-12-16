@@ -35,6 +35,7 @@ Adding tests:
 
 ## Documentation
 
+- Describe each skill by its inputs, actions, and outputs. Keep downstream service names and intended destinations out of documentation, examples, filenames, code, and data fields.
 - Maintained guides live in `docs/`, one per topic. Extend an existing guide before adding a new one, and update the guide and links to it in the same commit as the behavior change.
 - Working files go in the Git-ignored `.local-docs/<YYYY-MM-DD>-<task-name>/`, one folder per task, created when the task starts: plans, notes, logs, test output, screenshots, temporary scripts, PR drafts.
 - Keep those files and links to them out of tracked files and commit messages. If one holds a lasting rule, add that rule to the relevant guide.

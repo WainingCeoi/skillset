@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Assemble and validate a WeCom evidence folder for Slinx Talk Personal Documents."""
+"""Pack a WeCom evidence folder into a ZIP and verify its messages and attachments."""
 
 import argparse
 from collections import Counter, defaultdict
@@ -9,20 +9,36 @@ import json
 import os
 from pathlib import Path, PurePosixPath
 import re
-import sys
 from tempfile import NamedTemporaryFile
-from types import SimpleNamespace
-from zipfile import ZIP_DEFLATED, ZipFile
+from zipfile import BadZipFile, ZIP_DEFLATED, ZipFile
 from zoneinfo import ZoneInfo
 
 
 PNG = b"\x89PNG\r\n\x1a\n"
 ZIP_DOCUMENTS = {".docx", ".docm", ".xlsx", ".xlsm", ".pptx", ".pptm", ".odt", ".ods", ".odp", ".epub", ".cdr"}
+NESTED_ARCHIVES = {".zip", ".zipx", ".7z", ".rar", ".tar", ".gz", ".tgz", ".bz2", ".tbz", ".tbz2", ".xz", ".txz", ".zst"}
 CHUNK_BYTES = 4 * 1024 ** 2
 
 
 def encode(record):
     return (json.dumps(record, ensure_ascii=False, separators=(",", ":"), allow_nan=False) + "\n").encode()
+
+
+def normalize_batch_mapping(row):
+    """Keep legacy batch references and their matching media paths together."""
+    for key, value in list(row.items()):
+        if (key == "archive_ref" or not key.endswith("_ref") or not isinstance(value, dict)
+                or value.keys() != {"batch_id", "message_id"}):
+            continue
+        path_key = key.removesuffix("_ref") + "_path"
+        if "archive_ref" in row or path_key == "attachment_path":
+            raise ValueError(f"Ambiguous archive mapping for {row['message_id']}.")
+        row["archive_ref"] = row.pop(key)
+        for item in row.get("media", []):
+            if path_key in item:
+                if "archive_path" in item and item["archive_path"] != item[path_key]:
+                    raise ValueError(f"Conflicting archive paths for {row['message_id']}.")
+                item["archive_path"] = item.pop(path_key)
 
 
 def read_evidence(source):
@@ -37,8 +53,11 @@ def read_evidence(source):
     if (header.get("record_type") != "chat" or header.get("schema_version") != "wecom-evidence-v2"
             or not all(isinstance(header.get(key), str) and header[key].strip() for key in ("chat_id", "chat_name"))):
         raise ValueError("The source must have a wecom-evidence-v2 chat header.")
-    if "slinx_personal_documents" in header:
-        raise ValueError("The source is already a Personal Documents derivative. Use the original evidence folder or backup.")
+    if "archive_summary" in header or any(
+        isinstance(value, dict) and {"source_evidence_jsonl_sha256", "timed_top_level_count"} <= value.keys()
+        for value in header.values()
+    ):
+        raise ValueError("This file is already packaged. Use the original evidence folder or backup.")
     capture = header.get("capture")
     account_name = capture.get("account_name") if isinstance(capture, dict) else None
     if not isinstance(account_name, str) or not account_name.strip():
@@ -52,6 +71,9 @@ def read_evidence(source):
                 or type(row.get("order")) is not int or row["order"] < 0):
             raise ValueError(f"Invalid or repeated evidence message ID or order: {ident!r}.")
         ids.add(ident)
+        normalize_batch_mapping(row)
+        if not isinstance(row.get("message_type"), str) or not row["message_type"].strip():
+            raise ValueError(f"Missing message type for {ident}.")
         row.pop("from_me", None)
         row.pop("source_from_me", None)
         if row.get("parent_message_id") is None and row.get("time_precision") in ("minute", "second"):
@@ -154,7 +176,7 @@ def build_tree(rows):
     return top, inner
 
 
-def media_files(source, archive_extensions):
+def media_files(source):
     physical, prefixes, excluded, finder_files = {}, {}, [], []
     media = source / "media"
     if media.is_symlink():
@@ -176,7 +198,7 @@ def media_files(source, archive_extensions):
         archive_magic = (prefix.startswith((b"PK\x03\x04", b"PK\x05\x06", b"PK\x07\x08", b"7z\xbc\xaf\x27\x1c",
                                             b"Rar!\x1a\x07", b"\x1f\x8b", b"BZh", b"\xfd7zXZ\x00"))
                          or prefix[257:262] == b"ustar")
-        if suffix in archive_extensions or (archive_magic and suffix not in ZIP_DOCUMENTS):
+        if suffix in NESTED_ARCHIVES or (archive_magic and suffix not in ZIP_DOCUMENTS):
             excluded.append(relative)
             continue
         physical[relative] = path
@@ -191,7 +213,7 @@ def attachments(row, physical):
         part_types = [(item.get("attachment_path"), "original", item),
                       (preview.get("path"), preview.get("kind") or "preview", preview),
                       (copy.get("path"), "import_copy", copy),
-                      (item.get("slinx_path"), "archive_copy", {})]
+                      (item.get("archive_path"), "archive_copy", {})]
         for path, kind, evidence in part_types:
             if path not in physical:
                 continue
@@ -218,7 +240,7 @@ def attachment_label(path, source, kind, prefix, message_type):
         extension = ".png"
     elif prefix.startswith(b"\xff\xd8\xff") and extension.casefold() not in {".jpg", ".jpeg"}:
         extension = ".jpg"
-    label = {"video_first_frame": "Video first frame", "video_cover": "Video cover", "import_copy": "Import copy"}.get(kind)
+    label = {"video_first_frame": "Video first frame", "video_cover": "Video cover", "import_copy": "Compressed copy"}.get(kind)
     if label is None and kind not in {"original", "archive_copy"}:
         label = "Video preview" if message_type == "video" else "Preview"
     stem = PurePosixPath(basename).stem
@@ -265,6 +287,8 @@ def make_rows(evidence, physical, prefixes, dates, account_name):
         children_media = [(position, row, attachments(row, physical)) for position, row in related]
         row = dict(original, row_id=len(output) + 1, sent_at=timestamp, source_sent_at=original.get("sent_at"),
                    from_me=original.get("sender_name") == account_name)
+        for field in ("sender_id", "text", "reply_to"):
+            row.setdefault(field, None)
         if not row.get("sender_name"):
             row["source_sender_name"] = original.get("sender_name")
             row["sender_name"] = "WeCom system" if original["message_type"] == "system" else "Sender not recorded"
@@ -338,24 +362,38 @@ def write_zip(scratch, prefix, lines, physical, expected):
                 raise ValueError(f"Attachment bytes do not match recorded hash or size: {relative}.")
 
 
-def pack(repo, source, output):
+def validate_archive(path, prefix, header, rows, expected):
+    with ZipFile(path) as archive:
+        if bad := archive.testzip():
+            raise ValueError(f"ZIP CRC mismatch: {bad}.")
+        members = set(archive.namelist())
+        linked = set()
+        with archive.open(f"{prefix}/messages.jsonl") as records:
+            if json.loads(records.readline()) != header:
+                raise ValueError("The archived chat header differs from the source.")
+            for row in rows:
+                if json.loads(records.readline()) != row:
+                    raise ValueError(f"Archived message differs from the prepared row: {row['message_id']}.")
+                if row.get("attachment_status") == "exported":
+                    relative = row.get("attachment_path")
+                    if relative not in expected or f"{prefix}/{relative}" not in members:
+                        raise ValueError(f"Missing archived attachment for {row['message_id']}.")
+                    linked.add(relative)
+            if records.readline() or linked != expected.keys():
+                raise ValueError("Unexpected messages or missing attachment references in the archive.")
+        return sum(member.file_size for member in archive.infolist())
+
+
+def pack(source, output):
     if output.suffix != ".zip":
         raise ValueError("The output path must end in .zip.")
-    if not (repo / "backend" / "app" / "rag" / "chat.py").is_file():
-        raise ValueError(f"The Slinx Talk Personal Documents parser was not found in {repo}.")
-    sys.path.insert(0, str(repo / "backend"))
-    from app.rag.chat import Bundle, MAX_EXTRACTED_ATTACHMENT_BYTES, MAX_MEMBER_BYTES, _render
-    from app.rag.formats import MAX_CHAT_ARCHIVE_BYTES, MAX_CHAT_LINE_BYTES, MAX_CHAT_JSONL_BYTES, NESTED_ARCHIVES, supported
-    from app.rag.source_registry import chat_entries
-    from app.rag.uploads import configured_limit
-
     if output.exists() or output.is_symlink():
         raise ValueError(f"Output already exists: {output}.")
     if output.is_relative_to(source / "media"):
         raise ValueError("Place the output outside the evidence media directory.")
     header, evidence, raw_digest = read_evidence(source)
     account_name = header["capture"]["account_name"]
-    physical, prefixes, excluded, finder_files = media_files(source, NESTED_ARCHIVES)
+    physical, prefixes, excluded, finder_files = media_files(source)
     rows, unplaced, top, expected = make_rows(evidence, physical, prefixes, capture_dates(header), account_name)
     if not rows:
         raise ValueError("No top-level message has a verified timestamp. The source evidence was left in place.")
@@ -371,77 +409,39 @@ def pack(repo, source, output):
               "supplementary_attachment_row_count": len(rows) - len(top),
               "media_paths_included": len(physical), "media_paths_linked_to_timed_messages": len(expected),
               "unplaced_records": unplaced,
-              "media_without_imported_message_reference": sorted(physical.keys() - expected.keys()),
+              "media_without_message_reference": sorted(physical.keys() - expected.keys()),
               "nested_archives_retained_in_source_only": excluded, "finder_metadata_excluded": finder_files,
               "timing_note": "Verified source time precision is preserved. Unplaced raw records are in this header. Attachment rows use their outer post time and label forwarded provenance."}
     if "segment" in header:
         report["source_segment"] = header.pop("segment")
-    header["slinx_personal_documents"] = report
+    header["archive_summary"] = report
     lines = [encode(record) for record in [header, *rows]]
-    for index, line in enumerate(lines):
-        if len(line) > MAX_CHAT_LINE_BYTES:
-            label = "Chat header including unplaced raw records" if index == 0 else f"Message {rows[index - 1]['message_id']}"
-            raise ValueError(f"{label} exceeds the application's {MAX_CHAT_LINE_BYTES:,}-byte line limit. No records were dropped.")
-    if sum(map(len, lines)) > MAX_CHAT_JSONL_BYTES:
-        raise ValueError(f"messages.jsonl exceeds the application's {MAX_CHAT_JSONL_BYTES:,}-byte limit.")
     prefix = "WeCom_" + (re.sub(r"[^A-Za-z0-9_.-]+", "-", header["chat_id"])[:160].strip(".-") or raw_digest[:24])
-    upload_limit = configured_limit()
-    with NamedTemporaryFile(dir=output.parent, prefix=".wecom-personal-documents-", delete=False) as temporary:
+    with NamedTemporaryFile(dir=output.parent, prefix=".wecom-archive-", delete=False) as temporary:
         scratch = Path(temporary.name)
     try:
         write_zip(scratch, prefix, lines, physical, expected)
-        with Bundle(scratch) as bundle:
-            [chat] = bundle.chats()
-            parsed_ids = {message.id for message in chat.messages}
-            if (chat.channel != "wecom" or chat.id != header["chat_id"] or chat.segment is not None
-                    or parsed_ids != {row["message_id"] for row in rows}):
-                raise ValueError("Local parser did not recover every expected message in the WeCom namespace.")
-            people = {str(msg.data["sender_id"]): msg.data["sender_name"] for msg in chat.messages if msg.data["sender_id"] is not None}
-            owner_name = "Validation owner"
-            if not all(_render(message, people, owner_name) for message in chat.messages):
-                raise ValueError("At least one imported message would not render.")
-            linked = [message for message in chat.messages if message.exported]
-            supported_media = {}
-            for message in linked:
-                data = message.data
-                member = bundle.attachment_member(chat, data["attachment_path"])
-                if supported(data["attachment_name"]):
-                    supported_media[member.filename] = member.file_size
-            entries = chat_entries(SimpleNamespace(id="validate-only", talk_export=None), bundle, chat, owner_name)
-            if sum(bool(entry.position) for entry in entries) != len(linked):
-                raise ValueError("Local parser dropped at least one expected attachment reference.")
-        with ZipFile(scratch) as archive:
-            if bad := archive.testzip():
-                raise ValueError(f"ZIP CRC mismatch: {bad}.")
-            expanded_bytes = sum(member.file_size for member in archive.infolist())
-            archive_bytes = scratch.stat().st_size
+        expanded_bytes = validate_archive(scratch, prefix, header, rows, expected)
+        archive_bytes = scratch.stat().st_size
         os.link(scratch, output)
     finally:
         scratch.unlink(missing_ok=True)
-    linked_supported_bytes = sum(supported_media.values())
     result = {key: value for key, value in report.items() if key not in {"unplaced_records", "timing_note"}}
     return {**result, "output": str(output),
             "output_rows": len(rows), "unplaced_record_count": len(unplaced),
             "local_format_validation": "passed", "archive_bytes": archive_bytes, "expanded_bytes": expanded_bytes,
-            "max_media_member_bytes": max((path.stat().st_size for path in physical.values()), default=0),
-            "receiver_limits": {"configured_local_upload_bytes": upload_limit, "expanded_bytes": MAX_CHAT_ARCHIVE_BYTES,
-                                "per_member_bytes": MAX_MEMBER_BYTES, "render_attachment_bytes": MAX_EXTRACTED_ATTACHMENT_BYTES,
-                                "within_configured_local_upload_limit": archive_bytes <= upload_limit,
-                                "linked_supported_attachment_bytes": linked_supported_bytes,
-                                "linked_supported_bytes_within_render_limit": linked_supported_bytes <= MAX_EXTRACTED_ATTACHMENT_BYTES,
-                                "deployed_receiver_verified": False, "upload_or_indexing_run": False}}
+            "max_media_member_bytes": max((path.stat().st_size for path in physical.values()), default=0)}
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("repo", type=Path, help="Slinx Talk checkout containing backend/app/rag/chat.py")
     parser.add_argument("source_dir", type=Path, help="Evidence folder with root messages.jsonl and media/")
-    parser.add_argument("output", type=Path, help="Path to a new .zip file for upload.")
+    parser.add_argument("output", type=Path, help="Path to a new .zip file")
     args = parser.parse_args()
     try:
         output = args.output.parent.resolve() / args.output.name
-        summary = pack(args.repo.resolve(), args.source_dir.resolve(strict=True), output)
-    except (ImportError, OSError, ValueError) as exc:
+        summary = pack(args.source_dir.resolve(strict=True), output)
+    except (BadZipFile, OSError, ValueError) as exc:
         parser.exit(1, f"{parser.prog}: {exc}\n")
     print(json.dumps(summary, ensure_ascii=False, indent=2))
 

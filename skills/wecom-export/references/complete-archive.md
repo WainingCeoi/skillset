@@ -1,13 +1,13 @@
 # Complete archives and media compression
 
-Use this guide for exports that span several months, cover a long period, or contain many attachments. Combine all capture sessions, staging work, and checks into one Slinx Talk import ZIP. Inside the group folder, include only the import version of `messages.jsonl` and `media/`.
+Use this guide for long date ranges or groups with many attachments. Combine all capture sessions into one ZIP. Include only `messages.jsonl` and `media/` inside the group folder.
 
 ## Completeness and storage
 
 - A complete export covers the messages and quotation evidence in the requested range and the attachments required by the retention policy. Report videos represented only by a first frame separately from full videos. A compressed copy may differ byte for byte from its original. Trace each attachment to its message and locate the original in the existing source archive or staging area. Compression must preserve the original text, sender, and timestamp precision.
-- The default output is `~/Downloads/data/WeCom_<group-id>-<start-date>-<end-date>.zip`. Keep the source JSONL, reports, and capture evidence in the working area. An existing source archive can serve as input. Choose a separate output path.
-- The ZIP contains `WeCom_<group-id>/messages.jsonl` and `WeCom_<group-id>/media/`, using the stable group ID. Slinx identifies WeCom by the `WeCom_` prefix. Store attachment bytes as files with relative paths beginning with `media/`. Keep base64 media out of the JSONL.
-- Preserve source records, parent-child relationships, file associations, and missing attachment statuses during capture. Temporary storage is suitable for the records and checks. See [Forwarded messages and RAG traceability](forwarded-evidence.md).
+- The default output is `~/Downloads/data/WeCom_<group-id>-<start-date>-<end-date>.zip`. Keep the source JSONL, reports, and capture evidence in the working area. To reuse a source archive, stage its original evidence folder first. Choose a separate output path.
+- The ZIP contains `WeCom_<group-id>/messages.jsonl` and `WeCom_<group-id>/media/`, using the stable group ID. Store attachment bytes as files with relative paths beginning with `media/`. Keep base64 media out of the JSONL.
+- Preserve source records, parent-child relationships, file associations, and missing attachment statuses during capture. Temporary storage is suitable for the records and checks. See [Forwarded messages and source references](forwarded-evidence.md).
 - Count attachments with unknown provenance, unavailable attachments, and files missing locally as missing. Report coverage of the requested range and recovery of originals separately.
 
 ## Compression order and quality limits
@@ -21,7 +21,7 @@ Verify each file's source and message association first. Then apply lossless opt
 | Images with small print, dimensions, specifications, prices, or barcodes, plus design artwork and images with critical colors or textures | Prefer the original or lossless optimization. Use a lossy copy only after checking that all critical information survives. | Inspect the smallest text, numbers, markings, and details. Where verification is inconclusive, use the original. Avoid blanket resizing. |
 | Videos | Export the [first frame as a PNG](#video-first-frame) by default. Retain the full video when explicitly requested. | Preserve the video message and first-frame provenance. For a full video, check duration, orientation, audio tracks, and both ends. |
 | Animated images | Save directly or optimize losslessly | Preserve the animation. |
-| PDF, AI, PSD, Office, compressed archives, and other documents | Preserve original files and use lossless ZIP compression. Nested archives retain their bytes in the source archive and their source record in the import. | Verify the original filename, version, exact bytes, and ability to open the file. Preserve design structure, page count, and embedded content. Avoid rasterization and screenshot substitutes. |
+| PDF, AI, PSD, Office, compressed archives, and other documents | Preserve original files and use lossless ZIP compression. Nested archives retain their bytes in the source archive and their source record in the ZIP. | Verify the original filename, version, exact bytes, and ability to open the file. Preserve design structure, page count, and embedded content. Avoid rasterization and screenshot substitutes. |
 
 1. Store each original once. An unconverted original can go directly in `media/`. For a compressed copy, the corresponding original can be checked in the staging area's `originals/`, subject to the default first-frame policy for videos. Give files with the same name separate safe paths and retain their original names independently. Attachments in one batch may share a media file only when both the SHA-256 and byte content match. Preserve every message's reference. Visual similarity, identical names, or images at different resolutions do not justify automatic merging. Deduplicate source messages independently of file bytes.
 2. Optimize images with a deterministic local encoder. Preserve the original image without generative redrawing, inpainting, or OCR reconstruction. Keep the full frame, visibility, and colors intact. Do not add watermarks. Preserve the displayed orientation when processing orientation metadata and retain color profiles needed for critical colors. For each converted image, check decoding, dimensions, aspect ratio, and orientation. Compare recognizable content with the original, enlarging critical text and product details.
@@ -34,30 +34,32 @@ Verify each file's source and message association first. Then apply lossless opt
 - Prefer a local video whose association with the message has been verified. If a local decoder is available, read only the first frame in presentation order. For example, use FFmpeg with `-map 0:V:0 -frames:v 1` to output PNG. Preserve orientation and aspect ratio. Temporarily download an individual video only when necessary and available. Remove the temporary copy created for extraction and preserve existing files and archives.
 - If the local file is unavailable, pause the WeCom player at the actual beginning and capture the video region. Use `video_first_frame` only for a confirmed first frame. If only the matching cover is available, use `video_cover`. Omit images whose provenance cannot be verified. Keep the first frame even when it is blank.
 - Save the PNG in `media/`. Check that it decodes and verify its orientation, image content, and message association. Record the method, any verifiable frame time, original video filename, message ID, and the PNG's SHA-256 and size. Leave unknown duration or frame time empty. If a first frame is unavailable, continue the export and explain why. Count cover-only results separately. This mode requires neither full decoding, audio track validation, nor permanent storage of the complete video.
-- Mark the PNG as a derived preview. For RAG, use the frame as evidence only for what it visibly shows. Record coverage of moving images and audio separately. See [Slinx import format](forwarded-evidence.md#slinx-import-format).
+- Mark the PNG as a derived preview. The frame documents only what it visibly shows. Record coverage of moving images and audio separately. See [Archived messages](forwarded-evidence.md#archived-messages).
 
-## Size targets and receiver limits
+## Size targets
 
-These user-defined targets govern the export. Verify the capacity of the actual Slinx Talk receiver independently. Keep application code, the database, and the deployment outside the scope of export work. Preserve completeness and quality ahead of compression ratio.
+Preserve completeness and quality ahead of compression ratio.
 
 | Item | Target maximum | Measurement |
 | --- | --- | --- |
 | Complete ZIP | 2 GiB (2,147,483,648 bytes) | Measure the actual size of the single finished ZIP, including messages, media, and ZIP overhead. |
-| Individual video, image, or file | 512 MiB (536,870,912 bytes) | Measure the attachment's uncompressed bytes inside the ZIP. For an import copy, measure the final copy. |
+| Individual video, image, or file | 512 MiB (536,870,912 bytes) | Measure the attachment's uncompressed bytes inside the ZIP. For a compressed copy, measure the final copy. |
 
-The 512 MiB import-copy target excludes originals in existing source archives and staging. Measure the ZIP's total expanded size separately.
+The 512 MiB per-attachment target excludes originals in existing source archives and staging. Measure the ZIP's total expanded size separately.
 
 1. Before compression, count messages and attachments across the requested range, measure the total original size and largest attachment, and identify large media. Allocate compression against the whole ZIP budget. Verify the result on the finished archive even when a short sample or month count was used in planning.
 2. Apply the quality checks above and aim to keep the whole ZIP and each attachment within their respective targets. Allow roughly 5% headroom in the ZIP where quality permits. Preserve critical text, product details, and video content even if they consume the headroom. Check final file sizes in bytes.
 3. If the ZIP still exceeds 2 GiB or an attachment exceeds 512 MiB at acceptable quality, preserve the captured content. Mark the delivery notes "Exceeds export size target" and give measured sizes, affected attachments, and reasons. Keep the ZIP self-contained and in one piece, with no splitting, multipart volumes, omitted messages or attachments, shortened video, or dependencies on files in an older archive to reduce size. Report each document that exceeds 512 MiB when expanded, even if it compresses well inside the ZIP. Preserve document structure.
-4. Check receiver compatibility against `backend/app/rag/chat.py`, `formats.py`, and `uploads.py` in the current checkout. Verify the compressed upload limit, total expanded limit, per-file and per-JSONL-line limits, cumulative media extraction limit per archive, and supported member formats. Local and deployed settings can differ. If an export meets its size targets but exceeds a known upload limit, report the local format checks that passed, actual sizes, and the upload limit.
-5. Leave Slinx Talk's constants, database, deployment settings, and local parser limits unchanged during validation. If remaining online quota cannot be verified, mark it "Unverified". The ZIP, extracted attachments, and records all consume import storage. Account for each when assessing cumulative quota use.
-
-In the command output or delivery notes, record the export targets in bytes, actual ZIP size, total expanded size, largest attachment, each over-target attachment and its size, whether the targets were met, confirmed receiver limits, and import validation results. Assess size targets and importability separately.
+4. Report the size targets in bytes, the ZIP's actual and expanded sizes, the largest attachment, and each attachment over its target. List any additional limits supplied by the user and check them separately.
 
 ## Packaging and validation
 
-- Run `scripts/pack_personal_documents.py` as described in [the skill](../SKILL.md), using the local Slinx Talk checkout and its backend Python environment. Supply a verified staging area or existing source archive as input and an unused output path ending in `.zip`. The tool streams files for both small exports and multi-month archives. Upload the ZIP exactly as generated, without renaming or manually compressing it.
-- Validate using the local `Bundle.chats()`, attachment path resolution, and ZIP integrity checks. Verify the included records, forwarded items, quotations, and media against the summary counts. Record media presence, hashes, and ownership separately from content recognition. The script prints packaging statistics. In the delivery notes, identify the captured account to which `from_me` refers. Upload the ZIP to that same person's Slinx library.
-- Check the deployed or local upload limit separately. If the source exceeds a hard parser limit, preserve the entire source archive and list the specific limits exceeded in the delivery notes. Clearly mark packages pending further work. Existing source archives need no repackaging. Preserve the original messages and the single-ZIP policy.
-- Use the legacy `scripts/finish.py` only when the user requests `slinx-chat-zip-v1` and the target checkout has both `app.dev_chat_archive` and the legacy import entry point. It accepts a staging directory with the old `manifest.json`, legacy-compatible `messages.jsonl`, and `source-messages.jsonl`. Its validation results apply to the corresponding legacy receiver.
+- Run `scripts/pack_archive.py` as described in [the skill](../SKILL.md). Use an unused output path ending in `.zip`. The script streams attachments into a temporary ZIP and publishes it only after local validation.
+- Check the archive summary against the source. Compare group messages, forwarded items, quotations, and attachment associations. Review records without verified timestamps in `archive_summary.unplaced_records`. Report any unlinked files and missing originals separately.
+- Verify the JSONL, attachment paths, recorded hashes and sizes, and ZIP integrity. These checks establish file integrity. Review message coverage and media content against the capture evidence separately.
+
+### Legacy manifest archives
+
+Only use `python3 scripts/finish.py REPO STAGING [NEW_OUTPUT]` for an explicit request to produce the older manifest layout. This path requires a compatible local parser with `app.dev_chat_archive` and `app.dev_chat_contract` under `REPO/backend/`. Use its Python environment and a staging copy containing `manifest.json`, `messages.jsonl`, `source-messages.jsonl`, and the referenced files.
+
+For this layout only, keep `from_me` in each source message. On the staging copy, name each message's batch mapping `archive_ref` with `batch_id` and `message_id`. Use `archive_path` for the corresponding packaged attachment. The output folder contains `archive.zip`, source records, supporting files, and a validation report.

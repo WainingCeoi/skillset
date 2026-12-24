@@ -1,6 +1,6 @@
 # Skillset
 
-Reusable skills for AI agents to translate documents, refactor Python apps, standardize Makefiles, and export WeCom chats.
+Reusable skills for AI agents to translate documents, refactor Python apps, and standardize Makefiles.
 
 ## Install a skill
 
@@ -50,22 +50,6 @@ npx skills add WainingCeoi/skillset --skill standardize-makefile -g
 **Try:** “Consolidate this project's existing Make commands into help, dev, init, and test.”
 
 [Skill details](skills/standardize-makefile/SKILL.md)
-
-### Export WeCom chats
-
-Export a date range from a WeCom group on macOS or rebuild a ZIP from an existing evidence folder.
-The ZIP contains messages, replies, forwarded threads, and available attachments.
-It defaults to `~/Downloads/data/WeCom_<group-id>-<date-range>.zip`.
-Capture requires a signed-in WeCom client and an agent with computer-use tools.
-Packaging and validation run locally with Python 3.9 or newer.
-
-```bash
-npx skills add WainingCeoi/skillset --skill wecom-export -g
-```
-
-**Try:** “Export last month's messages and available attachments from this WeCom group as one ZIP.”
-
-[Skill details](skills/wecom-export/SKILL.md) · [Packaging and validation](skills/wecom-export/references/complete-archive.md#packaging-and-validation) · [Forwarded messages and source references](skills/wecom-export/references/forwarded-evidence.md)
 
 ## Install all skills
 

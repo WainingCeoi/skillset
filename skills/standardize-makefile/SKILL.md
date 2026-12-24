@@ -1,17 +1,21 @@
 ---
 name: standardize-makefile
 description: >-
-  Consolidate an existing project's Make commands into exactly four public entry
-  points: make help, make dev, make init, and make test. Use when the user wants
-  existing setup, startup, reset, and test behavior unified around the project's
-  actual dependencies. Reuse existing implementations, retire superseded commands,
-  and add only missing behavior; do not change the application stack.
+  Consolidate a project's existing Make commands into make help, make dev, make init,
+  and make test, or improve make test alone. Use for unified setup, startup and
+  reset, or to replace fixed test groups with a shared queue, size the worker pool
+  for local and CI runs, and show live progress using the project's test runners.
 ---
 
 # Standardize Makefile
 
-Consolidate the project's existing command surface into **exactly `help`, `dev`,
-`init`, and `test`**. Reuse compliant behavior, adapt partial implementations, and
+For changes limited to `make test`, inspect the existing target,
+test runners, fixtures and CI. Follow the [test guide](references/testing.md) for
+implementation and verification. Update test callers, help and documentation as
+needed. Report the scheduling changes and results. Leave unrelated targets intact.
+
+For full consolidation, follow the steps below and expose **exactly `help`, `dev`,
+`init`, and `test`**. Reuse compliant behavior, adapt partial implementations and
 add code only for missing behavior. Keep the Makefile thin and retain its useful
 scripts, package-manager commands, and test runners. Do not import another project's
 framework, directory layout, database, runtime versions, ports, or specialized services.
@@ -29,8 +33,8 @@ Identify:
 - Which dependencies are required for normal development versus optional features.
 - Which databases or other persistent stores are used, where local data lives, and
   which settings can redirect the app to shared or production resources.
-- How each existing test suite runs, what state it mutates, and whether its runner
-  already provides isolation, concurrency limits, reports, and cleanup.
+- How each suite discovers and schedules tests, which fixtures share state, and
+  which worker controls, progress events, reports and cleanup the runner provides.
 - Existing Make targets and their behavior, plus script, CI, and documentation callers
   that must migrate to the consolidated interface.
 
@@ -49,7 +53,7 @@ Do not add PostgreSQL, Redis, Docker, a worker, or a test framework just to fill
 | `make` / `make help` | Show available commands, relevant options, and where to find setup details; no preparation or service startup. |
 | `make dev` | Prepare missing required dependencies, preserve local configuration and data, and launch the project's development services with supported hot reload. |
 | `make init` | Preview and confirm a reset of this checkout's ignored local state, rebuild the development environment, then exit without leaving the app running. |
-| `make test` | Run all existing frontend and backend test suites in non-watch mode, with isolated mutable state and a reliable aggregate result. |
+| `make test` | Run existing suites and required checks once, isolate workers, distribute parallel tests from a shared queue, and report live progress and one final result. |
 
 Set `.DEFAULT_GOAL := help` and mark these four command targets `.PHONY`. Remove
 superseded public targets and compatibility aliases after migrating their callers;
@@ -61,7 +65,7 @@ Map existing behavior by purpose:
 
 - Dependency installation becomes shared preparation used by `dev` and `init`.
 - Development launch commands become `dev`, reusing the existing service startup code.
-- Existing lint/build gates remain part of `test` when already required there.
+- Keep existing lint, type checking, build and other required checks in `test`.
 - Single-suite testing uses an explicit option such as `make test TEST_SUITE=backend`,
   with all existing suites as the default; do not keep separate Make targets.
 - Consolidate cleanup into `init` and remove separate `clean` targets and aliases.
@@ -121,9 +125,10 @@ Read [references/reset.md](references/reset.md) when implementing `init`; its de
 scope, concrete confirmation, and ownership checks are part of the command contract.
 Creating this command does not authorize executing a reset of the user's checkout.
 
-Read [references/testing.md](references/testing.md) when implementing `test`. Reuse
-the existing test infrastructure; add only the orchestration needed to meet its
-isolation, resource, and failure-reporting requirements.
+Follow [references/testing.md](references/testing.md) when implementing `test`.
+Use one dynamically scheduled queue for compatible backend cases and run the frontend
+independently. Make worker defaults, overrides and progress visible in the target
+project. Verify that parallel and serial runs cover the same selection.
 
 ## Integrate and verify
 

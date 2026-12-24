@@ -1,4 +1,4 @@
 interface:
   display_name: "Standardize Makefile"
-  short_description: "Consolidate existing Make commands into four core entry points"
-  default_prompt: "Use $standardize-makefile to consolidate this project’s existing Make commands into help, dev, init, and test, reusing implementations and retiring superseded targets."
+  short_description: "Standardize Make commands and schedule parallel tests"
+  default_prompt: "Use $standardize-makefile to consolidate this project’s Make commands into help, dev, init, and test, with a shared queue and live progress for parallel tests."

@@ -38,18 +38,23 @@ npx skills add WainingCeoi/skillset --skill refactor-to-fastapi-react -g
 
 ### Standardize Makefile commands
 
-Consolidate an existing project's Make commands into exactly `make help`, `make dev`,
-`make init`, and `make test`. The skill reuses existing implementations, merges partial
-behavior, retires superseded targets and migrates their callers. It adapts startup and
-isolated tests to the actual dependencies; `init` confirms a local reset before rebuilding.
+Consolidate a project's Make commands into `make help`, `make dev`, `make init` and
+`make test`. The skill reuses existing scripts, migrates callers and retires old targets.
+It adapts startup to the project and requires confirmation before a local reset.
+
+You can also update just `make test`. Backend workers take cases from one queue
+while the frontend runs independently. Parallel backends default to 6 workers
+locally and 3 in CI when resources allow. Use `TEST_WORKERS=auto` to size the pool
+from available resources, `TEST_WORKERS=2` to request two workers, or `TEST_WORKERS=0`
+for serial execution. Live progress shows completed tests and busy workers.
 
 ```bash
 npx skills add WainingCeoi/skillset --skill standardize-makefile -g
 ```
 
-**Try:** “Consolidate this project's existing Make commands into help, dev, init, and test.”
+**Try** “Update only `make test` to share work across workers and show live progress.”
 
-[Skill details](skills/standardize-makefile/SKILL.md)
+[Skill details](skills/standardize-makefile/SKILL.md) · [Test scheduling and progress](skills/standardize-makefile/references/testing.md)
 
 ## Install all skills
 
